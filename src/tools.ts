@@ -16,7 +16,7 @@ export const tools = [
 	{
 		href: 'ulanzi-grid/',
 		title: 'Grade Ulanzi',
-		text: 'Espalhe uma foto ou GIF pelas teclas do Ulanzi D200 como se fosse uma imagem só, escolhendo quais teclas recebem.',
+		text: 'Espalhe uma foto pelas teclas do Ulanzi D200 como se fosse uma imagem só, escolhendo quais teclas recebem.',
 		icon: '<rect x="2" y="4" width="5" height="5" rx="1"/><rect x="9.5" y="4" width="5" height="5" rx="1"/><rect x="17" y="4" width="5" height="5" rx="1"/><rect x="2" y="15" width="5" height="5" rx="1"/><rect x="9.5" y="15" width="12.5" height="5" rx="1"/>',
 	},
 ] as const;

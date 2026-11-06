@@ -1,19 +1,11 @@
+// Photos only: the keys go to the "Grid de imagens" Ulanzi plugin, and the deck shows "?" for
+// plugin-sent GIFs over 300 KiB, so GIFs are left to Recortar and Ulanzi Studio.
 import { zipSync } from 'fflate';
 import { fitCrop, clampRect, centerH, centerV, type Rect } from '../lib/crop.ts';
-import { decodeGif } from '../lib/gif.ts';
 import { stash, unstash } from '../lib/stash.ts';
-import { encodeForUlanzi, estimateFit, ulanziGifSize } from '../lib/ulanzi-gif.ts';
-import { ulanziMode, keptMessage, ulanziFrame, scheduleEstimate } from './ulanzi-mode.ts';
-import { selection, scale, setTrimSource, setFit, onTrimChange } from './gif-trim.ts';
 import { KEYS, KEY, COLS, bbox, sourceRect, fileName, type Key } from '../lib/ulanzi.ts';
 
-type Source = {
-	name: string;
-	width: number;
-	height: number;
-	isGif: boolean;
-	frames: { img: HTMLCanvasElement; delay: number }[];
-};
+type Source = { name: string; width: number; height: number; img: HTMLCanvasElement };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const fileInput = $<HTMLInputElement>('file');
@@ -35,22 +27,9 @@ const kctx = new Map(KEYS.map((k) => [k.id, buttons.get(k.id)!.querySelector('ca
 
 let src: Source | null = null;
 let crop: Rect = { x: 0, y: 0, w: 1, h: 1 };
-let frame = 0;
-let step = 0; // position in selection().indices while previewing a GIF
-let timer = 0;
 
 const gap = () => Number(gapInput.value);
 const selected = () => KEYS.filter((k) => buttons.get(k.id)!.getAttribute('aria-pressed') === 'true');
-
-function canvasFrom(img: CanvasImageSource | ImageData, w: number, h: number) {
-	const c = document.createElement('canvas');
-	c.width = w;
-	c.height = h;
-	const ctx = c.getContext('2d')!;
-	if (img instanceof ImageData) ctx.putImageData(img, 0, 0);
-	else ctx.drawImage(img, 0, 0);
-	return c;
-}
 
 // lg: where the stage card takes the window's free height
 const fillsWindow = matchMedia('(min-width: 64rem)');
@@ -67,7 +46,7 @@ function layout() {
 
 function draw() {
 	if (!src) return;
-	const img = src.frames[frame].img;
+	const img = src.img;
 	const sel = selected();
 	const g = gap();
 	const box = sel.length ? bbox(sel, g) : null;
@@ -104,17 +83,13 @@ function draw() {
 		sctx.stroke();
 	}
 
-	const mode = ulanziMode();
 	for (const k of KEYS) {
 		const ctx = kctx.get(k.id)!;
 		ctx.clearRect(0, 0, k.outW, k.outH);
 		if (!box || !sel.includes(k)) continue;
 		const r = sourceRect(k, box, crop, g);
 		ctx.imageSmoothingQuality = 'high';
-		const paint = () => ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, k.outW, k.outH);
-		// preview what the key will really show
-		if (src.isGif) ctx.putImageData(new ImageData(ulanziFrame(ctx, k.outW, k.outH, paint, mode, scale()), k.outW, k.outH), 0, 0);
-		else paint();
+		ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, k.outW, k.outH);
 	}
 
 	pos.value = box ? `x ${crop.x} · y ${crop.y} · ${crop.w}×${crop.h}` : '–';
@@ -132,54 +107,10 @@ function syncPressed() {
 	dl.textContent = !src ? 'Baixar ZIP' : n ? `Baixar ZIP · ${n} ${n === 1 ? 'tecla' : 'teclas'}` : 'Escolha ao menos uma tecla';
 }
 
-/**
- * Tells the trim controls how many frames fit for the worst key (each key is its own GIF
- * with its own limit), from 2 frames per key sampled between the trim start and the end.
- */
-function estimate() {
-	const mode = ulanziMode();
-	const sel = selected();
-	if (!src?.isGif || !sel.length) return;
-	const s = src;
-	const g = gap();
-	const box = bbox(sel, g);
-	const first = selection().indices[0];
-	const last = s.frames.length - 1;
-	let fewest = Infinity;
-	for (const k of sel) {
-		const sr = sourceRect(k, box, crop, g);
-		const { w, h } = ulanziGifSize(k.wide);
-		const ctx = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', {
-			willReadFrequently: true,
-		})!;
-		ctx.imageSmoothingQuality = 'high';
-		const samples = [...new Set([first, (first + last) >> 1])].map((i) =>
-			ulanziFrame(ctx, w, h, () => ctx.drawImage(s.frames[i].img, sr.x, sr.y, sr.w, sr.h, 0, 0, w, h), mode, scale()),
-		);
-		fewest = Math.min(fewest, estimateFit(samples, w, h));
-	}
-	setFit(fewest);
-}
-
-function play() {
-	clearTimeout(timer);
-	if (!src || src.frames.length < 2) return;
-	const { indices, delay } = selection();
-	// browsers play delays under 20ms as 100ms, so preview the same way
-	timer = window.setTimeout(() => {
-		if (!src) return;
-		step = (step + 1) % indices.length;
-		frame = indices[step];
-		draw();
-		play();
-	}, delay < 20 ? 100 : delay);
-}
-
 function setCrop(r: Rect) {
 	if (!src) return;
 	crop = clampRect(r, src.width, src.height);
 	draw();
-	scheduleEstimate(estimate);
 }
 
 /** Re-fits the crop to the selection's shape and the zoom, keeping its center. */
@@ -191,7 +122,6 @@ function refit() {
 		crop = fitCrop(src.width, src.height, box.w / box.h, Number(zoom.value) / 100, crop.x + crop.w / 2, crop.y + crop.h / 2);
 	}
 	draw();
-	scheduleEstimate(estimate);
 }
 
 function setGap() {
@@ -202,52 +132,32 @@ function setGap() {
 }
 
 async function load(file: File, save = true) {
+	if (file.type === 'image/gif') {
+		status.textContent = 'A Grade aceita só fotos (PNG, JPG ou WebP). Para GIF, use Recortar.';
+		return;
+	}
 	status.textContent = 'Carregando…';
 	try {
-		let next: Source;
-		if (file.type === 'image/gif') {
-			const g = decodeGif(await file.arrayBuffer());
-			if (!g.frames.length) throw new Error('GIF sem frames');
-			next = {
-				name: file.name,
-				width: g.width,
-				height: g.height,
-				isGif: true,
-				frames: g.frames.map((f) => ({
-					img: canvasFrom(new ImageData(f.data as Uint8ClampedArray<ArrayBuffer>, g.width, g.height), g.width, g.height),
-					delay: f.delay,
-				})),
-			};
-		} else {
-			const bmp = await createImageBitmap(file);
-			next = {
-				name: file.name,
-				width: bmp.width,
-				height: bmp.height,
-				isGif: false,
-				frames: [{ img: canvasFrom(bmp, bmp.width, bmp.height), delay: 0 }],
-			};
-			bmp.close();
-		}
+		const bmp = await createImageBitmap(file);
+		const img = document.createElement('canvas');
+		img.width = bmp.width;
+		img.height = bmp.height;
+		img.getContext('2d')!.drawImage(bmp, 0, 0);
+		bmp.close();
 
-		src = next;
-		frame = step = 0;
-		setTrimSource(next.isGif ? next.frames.map((f) => f.delay) : null);
-		stage.width = next.width;
-		stage.height = next.height;
+		src = { name: file.name, width: img.width, height: img.height, img };
+		stage.width = img.width;
+		stage.height = img.height;
 		$('empty').hidden = true;
 		stage.hidden = false;
 		$('hint').hidden = false;
 		$('change').hidden = false;
 		deck.classList.add('has-img');
 		layout();
-		crop = { x: 0, y: 0, w: next.width, h: next.height }; // refit centers on this
+		crop = { x: 0, y: 0, w: img.width, h: img.height }; // refit centers on this
 		refit();
-		play();
 		if (save) stash('image', file);
-		status.textContent = next.isGif
-			? `Original ${next.width}×${next.height}, ${next.frames.length} frames`
-			: `Original ${next.width}×${next.height}`;
+		status.textContent = `Original ${img.width}×${img.height}`;
 	} catch (err) {
 		console.error(err);
 		status.textContent = 'Não foi possível abrir esse arquivo.';
@@ -257,7 +167,7 @@ async function load(file: File, save = true) {
 async function download() {
 	if (!src) return;
 	const s = src;
-	// snapshot: the crop or selection may change while GIFs encode
+	// snapshot: the crop or selection may change while the PNGs are made
 	const r = { ...crop };
 	const g = gap();
 	const sel = selected();
@@ -267,56 +177,28 @@ async function download() {
 	dl.disabled = true;
 	try {
 		const files: Record<string, Uint8Array> = {};
-		const mode = ulanziMode();
-		if (s.isGif) estimate(); // fresh limit for this crop and options, so the selection fits
-		const { indices, fps, delay } = selection();
-		const gifs: { k: Key; w: number; h: number; frames: { data: Uint8ClampedArray; delay: number }[]; kept: number }[] = [];
-		for (const [n, k] of sel.entries()) {
+		for (const k of sel) {
 			const sr = sourceRect(k, box, r, g);
-			const { w, h } = s.isGif ? ulanziGifSize(k.wide) : { w: k.outW, h: k.outH };
 			const c = document.createElement('canvas');
-			c.width = w;
-			c.height = h;
-			const ctx = c.getContext('2d', { willReadFrequently: true })!;
+			c.width = k.outW;
+			c.height = k.outH;
+			const ctx = c.getContext('2d')!;
 			ctx.imageSmoothingQuality = 'high';
-			const paint = (img: HTMLCanvasElement) => {
-				ctx.clearRect(0, 0, w, h);
-				ctx.drawImage(img, sr.x, sr.y, sr.w, sr.h, 0, 0, w, h);
-			};
-
-			if (s.isGif) {
-				const frames = indices.map((i) => ({ data: ulanziFrame(ctx, w, h, () => paint(s.frames[i].img), mode, scale()), delay }));
-				const res = await encodeForUlanzi(frames, w, h, async (i, total, pass) => {
-					status.textContent = `Gerando GIFs… tecla ${n + 1}/${sel.length}, frame ${i}/${total}${pass > 1 ? ' (cortando para caber)' : ''}`;
-					await new Promise((tick) => setTimeout(tick));
-				});
-				files[fileName(base, k, 'gif')] = res.bytes;
-				gifs.push({ k, w, h, frames, kept: res.kept });
-			} else {
-				paint(s.frames[0].img);
-				const blob = await new Promise<Blob>((res, rej) =>
-					c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob falhou'))), 'image/png'),
-				);
-				files[fileName(base, k, 'png')] = new Uint8Array(await blob.arrayBuffer());
-			}
+			ctx.drawImage(s.img, sr.x, sr.y, sr.w, sr.h, 0, 0, k.outW, k.outH);
+			const blob = await new Promise<Blob>((res, rej) =>
+				c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob falhou'))), 'image/png'),
+			);
+			files[fileName(base, k, 'png')] = new Uint8Array(await blob.arrayBuffer());
 		}
 
-		// keys showing one image must end on the same frame, so cut all to the shortest
-		const fewest = Math.min(...gifs.map((x) => x.kept));
-		for (const x of gifs.filter((x) => x.kept > fewest)) {
-			status.textContent = `Igualando a duração… tecla ${x.k.id}`;
-			files[fileName(base, x.k, 'gif')] = (await encodeForUlanzi(x.frames.slice(0, fewest), x.w, x.h)).bytes;
-		}
-
-		// PNG and GIF are already compressed, so just store them
+		// PNG is already compressed, so just store it
 		const zip = new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: 'application/zip' });
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(zip);
 		a.download = `${base}-ulanzi.zip`;
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-		const note = gifs.length ? `, ${keptMessage(fewest, indices.length, fps)}` : '';
-		status.textContent = `Pronto: ${a.download} (${sel.length} ${sel.length === 1 ? 'arquivo' : 'arquivos'}, ${Math.ceil(zip.size / 1024)} KB${note})`;
+		status.textContent = `Pronto: ${a.download} (${sel.length} ${sel.length === 1 ? 'arquivo' : 'arquivos'}, ${Math.ceil(zip.size / 1024)} KB)`;
 	} catch (err) {
 		console.error(err);
 		status.textContent = 'Erro ao gerar os arquivos.';
@@ -427,11 +309,5 @@ window.addEventListener('resize', () => {
 	draw();
 });
 
-// reopen the last image/GIF from another page
-unstash('image').then((f) => f && !src && load(f, false));
-onTrimChange(() => {
-	step = 0;
-	frame = selection().indices[0];
-	draw();
-	scheduleEstimate(estimate);
-});
+// reopen the last photo from another page (a GIF from Recortar is skipped)
+unstash('image').then((f) => f && !src && f.type !== 'image/gif' && load(f, false));
