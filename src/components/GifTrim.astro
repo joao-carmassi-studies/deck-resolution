@@ -1,0 +1,50 @@
+---
+// Which part of a GIF to export and at what fps; read it with selection() from src/scripts/gif-trim.ts
+// `wide` puts the fields in two columns once the block is 28rem wide (Grade's broad result column).
+const { wide = false } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const scales = [
+	['1', '100%', 'Nítido'],
+	['0.5', '50%', 'Pixels 2×2, cerca de 30% mais frames'],
+	['0.3334', '33%', 'Pixels 3×3, cerca de 60% mais frames'],
+	['0.25', '25%', 'Pixels 4×4, cerca de 85% mais frames'],
+] as const;
+---
+
+<section class:list={['group', wide && '@container']} id="trim" hidden>
+	<h2 class="group-head">Duração e fps <output id="trimOut"></output></h2>
+	<p class="text-[13px] leading-5 text-ink empty:hidden" id="trimInfo"></p>
+	<!-- the stretch of the GIF that is exported, in the data hue like the crop outline -->
+	<div class="relative mt-2.5 mb-4 h-1.5 rounded-full bg-ground" aria-hidden="true">
+		<div id="trimBar" class="absolute inset-y-0 rounded-full bg-accent"></div>
+	</div>
+	<div class:list={['grid gap-3.5', wide && '@md:grid-cols-2 @md:gap-x-[22px]']}>
+		<label class="field">
+			<span class="flex justify-between">Quadros por segundo <output id="trimFpsOut" class="text-ink"></output></span>
+			<input type="range" id="trimFps" min="1" max="30" step="0.1" value="15" />
+		</label>
+		<div class="flex gap-2">
+			<label class="field flex-1">Início (s) <input type="number" id="trimStart" min="0" step="0.1" value="0" /></label>
+			<label class="field flex-1">Duração (s) <input type="number" id="trimDur" min="0.1" step="0.1" value="1" /></label>
+		</div>
+		<div id="trimScale" role="radiogroup" aria-labelledby="trimScaleLabel">
+			<p class="mb-1.5 flex justify-between gap-3 text-[13px]">
+				<span id="trimScaleLabel" class="text-muted">Resolução</span>
+				<span class="text-faint">menor, mais frames</span>
+			</p>
+			<div class="seg">
+				{
+					scales.map(([value, text, title], i) => (
+						<label title={title}>
+							<input type="radio" name="trimScale" value={value} checked={i === 0} class="sr-only" />
+							{text}
+						</label>
+					))
+				}
+			</div>
+		</div>
+		<p class="note">
+			Sempre em velocidade real: mais fps, trecho mais curto. Cores: as escolhidas em <a href={`${base}video-to-gif/`} class="text-ink underline underline-offset-2">Vídeo → GIF</a>.
+		</p>
+	</div>
+</section>

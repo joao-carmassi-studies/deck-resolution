@@ -1,0 +1,42 @@
+---
+// GIF colour options, only on the video page; src/scripts/ulanzi-mode.ts reads them and remembers
+// the choice, so Recortar and Grade export with the same colours.
+const dithers = [
+	['1', 'Forte', 'Cores mais fiéis, GIF mais pesado'],
+	['0.5', 'Leve', 'Equilíbrio'],
+	['0', 'Nenhum', 'GIF mais leve, cores chapadas'],
+] as const;
+---
+
+<div class="grid gap-3.5" id="ulanzi">
+	<div class="seg w-fit max-sm:w-full" id="ulanziPalette" role="radiogroup" aria-label="Paleta de cores">
+		<label title="GIF comum, até 256 cores por quadro">
+			<input type="radio" name="ulanziPalette" value="original" checked class="sr-only" />
+			Originais
+		</label>
+		<label title="As 216 cores que a tela do Ulanzi mostra">
+			<input type="radio" name="ulanziPalette" value="ulanzi" class="sr-only" />
+			Paleta do Ulanzi
+		</label>
+	</div>
+	<div class="grid gap-3.5" id="ulanziOpts">
+		<div class="flex items-center justify-between gap-3">
+			<span id="ulanziDitherLabel" class="text-[13px] text-muted">Pontilhado</span>
+			<div class="seg max-sm:flex-1" id="ulanziDither" role="radiogroup" aria-labelledby="ulanziDitherLabel">
+				{
+					dithers.map(([value, text, title]) => (
+						<label title={title}>
+							<input type="radio" name="ulanziDither" value={value} checked={value === '0.5'} class="sr-only" />
+							{text}
+						</label>
+					))
+				}
+			</div>
+		</div>
+		<label class="flex items-center gap-2.5 text-[13px]">
+			<input type="checkbox" id="ulanziSmooth" />
+			Suavizar: imagem mais lisa, GIF mais leve
+		</label>
+	</div>
+	<p class="note" id="ulanziNote">O pontilhado imita as cores que faltam; sem ele, os degradês viram faixas.</p>
+</div>

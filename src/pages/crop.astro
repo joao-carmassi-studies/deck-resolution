@@ -1,0 +1,92 @@
+---
+import Layout from '../layouts/Layout.astro';
+import GifTrim from '../components/GifTrim.astro';
+import Nudge from '../components/Nudge.astro';
+import Stage from '../components/Stage.astro';
+
+const presets = [
+	['196x196', 'Tecla', 'Tecla comum: 196×196'],
+	['458x196', 'Larga', 'Tecla larga, foto: 458×196'],
+	['460x200', 'Larga GIF', 'Tecla larga, GIF: o Ulanzi guarda os GIFs dela em 460×200'],
+	['144x144', '144×144', '144×144'],
+] as const;
+const ratios = ['1:1', '4:3', '3:4', '16:9', '9:16'];
+---
+
+<Layout title="Recortar · Resolution" description="Recorte GIFs e fotos na resolução e proporção que quiser, direto no navegador.">
+	<!-- from lg up the editor fits the window (57px is the top bar), so nothing needs scrolling while you adjust -->
+	<main class="mx-auto flex max-w-[1680px] flex-col gap-3.5 px-4 pt-5 pb-4 sm:px-6 lg:h-[calc(100dvh-57px)] lg:min-h-[620px]">
+		<div class="flex min-h-9 items-center gap-3">
+			<div class="flex flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+				<h1 class="text-xl font-semibold">Recortar</h1>
+				<p class="text-sm text-muted">GIFs e fotos no tamanho exato das teclas Ulanzi, ou em qualquer resolução.</p>
+			</div>
+			<label for="file" id="change" class="btn btn-sm" hidden>Trocar arquivo</label>
+		</div>
+
+		<div class="grid gap-3.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_380px]">
+			<section class="flex min-w-0 flex-col rounded-card bg-surface" aria-label="Recorte">
+				<!-- what you are making: the output size, which also sets the crop's shape -->
+				<div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 pt-3" role="group" aria-label="Tamanho de saída">
+					<div class="flex items-center gap-2.5 max-sm:w-full">
+						<span id="keysLabel" class="pl-1 text-[13px] text-muted max-sm:sr-only">Ulanzi</span>
+						<div class="seg max-sm:flex-1" role="group" aria-labelledby="keysLabel">
+							{presets.map(([size, text, title]) => <button type="button" data-size={size} aria-pressed="false" title={title}>{text}</button>)}
+						</div>
+					</div>
+					<div class="flex items-center gap-1.5">
+						<label class="numfield w-[84px]" title="Largura em pixels">
+							<span aria-hidden="true">L</span>
+							<input type="number" id="outW" min="1" max="4096" value="196" aria-label="Largura (px)" />
+						</label>
+						<span class="text-faint" aria-hidden="true">×</span>
+						<label class="numfield w-[84px]" title="Altura em pixels">
+							<span aria-hidden="true">A</span>
+							<input type="number" id="outH" min="1" max="4096" value="196" aria-label="Altura (px)" />
+						</label>
+						<span class="text-[13px] text-faint">px</span>
+						<button type="button" id="swap" class="btn btn-icon ml-1" title="Trocar largura e altura" aria-label="Trocar largura e altura">
+							<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" /></svg>
+						</button>
+					</div>
+					<div class="seg max-sm:w-full" role="group" aria-label="Proporção">
+						{ratios.map((r) => <button type="button" data-ratio={r} aria-pressed="false" title={`Proporção ${r}: ajusta a altura`}>{r}</button>)}
+					</div>
+				</div>
+
+				<Stage showHint={false} minHeight="min-h-[240px] overflow-hidden lg:min-h-0 lg:flex-1" />
+
+				<!-- which part of the image: shown once there is one -->
+				<div id="hint" class="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 pb-3" hidden>
+					<label class="flex min-w-[280px] flex-1 items-center gap-3 pl-1 text-[13px] text-muted">
+						Tamanho do recorte
+						<input type="range" id="zoom" min="1" max="100" value="100" class="min-w-0 flex-1" />
+						<output id="zoomOut" class="w-10 text-right text-ink">100%</output>
+					</label>
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+						<output id="pos" class="min-w-[150px] pl-1 text-[13px] text-faint" aria-label="Posição e tamanho do recorte na imagem">–</output>
+						<Nudge row />
+					</div>
+				</div>
+			</section>
+
+			<!-- on a short window the preview gives up height first (its section's parts become the
+			     aside's flex items), so the GIF controls stay in view; past its minimum the aside scrolls -->
+			<aside class="rounded-card bg-surface px-[22px] py-1 lg:flex lg:max-h-full lg:flex-col lg:self-start lg:overflow-y-auto lg:has-[#trim:not([hidden])]:self-stretch">
+				<section class="group lg:contents">
+					<h2 class="group-head lg:mt-[18px]">Resultado</h2>
+					<div class="checker relative h-[212px] min-h-[132px] rounded-xl">
+						<canvas id="out" width="196" height="196" class="absolute inset-2 m-auto max-h-[calc(100%-16px)] max-w-[calc(100%-16px)]"></canvas>
+					</div>
+					<button type="button" class="btn btn-primary mt-3 w-full shrink-0" id="download" disabled>Baixar</button>
+					<p class="note mt-2 min-h-[19px] lg:mb-[18px]" id="status" role="status">Abra uma imagem para baixar o recorte.</p>
+				</section>
+				<GifTrim />
+			</aside>
+		</div>
+	</main>
+</Layout>
+
+<script>
+	import '../scripts/cropper.ts';
+</script>

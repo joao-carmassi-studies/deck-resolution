@@ -1,0 +1,179 @@
+---
+import Layout from '../layouts/Layout.astro';
+import GifTrim from '../components/GifTrim.astro';
+import Nudge from '../components/Nudge.astro';
+import Stage from '../components/Stage.astro';
+import { KEYS, KEY, COLS, DEFAULT_GAP } from '../lib/ulanzi.ts';
+
+const presets = [
+	['all', 'Todas', 'Todas as teclas'],
+	['none', 'Nenhuma', 'Nenhuma tecla'],
+	['right3', '3 da direita', 'As 3 colunas da direita'],
+	['top', 'Linha de cima', 'A linha de cima'],
+	['wide', 'Larga', 'Só a tecla larga'],
+] as const;
+
+const label = (k: (typeof KEYS)[number]) =>
+	k.wide ? `Tecla larga (linha ${k.row + 1}, colunas ${k.col + 1} e ${k.col + 2})` : `Linha ${k.row + 1}, coluna ${k.col + 1}`;
+const deckW = COLS * KEY + (COLS - 1) * DEFAULT_GAP;
+---
+
+<Layout title="Grade Ulanzi · Resolution" description="Espalhe uma foto ou GIF por várias teclas do Ulanzi D200, como se fosse uma imagem só.">
+	<!-- from lg up the editor fits the window (57px is the top bar), as on Recortar -->
+	<main class="mx-auto flex max-w-[1680px] flex-col gap-3.5 px-4 pt-5 pb-4 sm:px-6 lg:h-[calc(100dvh-57px)] lg:min-h-[620px]">
+		<div class="flex min-h-9 items-center gap-3">
+			<div class="flex flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+				<h1 class="text-xl font-semibold">Grade Ulanzi</h1>
+				<p class="text-sm text-muted">Uma foto ou GIF espalhado pelas teclas do Ulanzi D200, como uma imagem só.</p>
+			</div>
+			<label for="file" id="change" class="btn btn-sm" hidden>Trocar arquivo</label>
+		</div>
+
+		<div class="editor grid gap-3.5 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]">
+			<section class="flex min-w-0 flex-col rounded-card bg-surface" aria-label="Recorte">
+				<!-- the deck's geometry, which also sets the crop's shape -->
+				<div class="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 px-3 pt-3">
+					<label class="flex items-center gap-3 pl-1 text-[13px] text-muted max-sm:w-full" title="Em pixels de tecla (196 px). Ajuste se a imagem não alinhar entre as linhas.">
+						Espaço entre teclas
+						<input type="range" id="gap" min="0" max="150" value={DEFAULT_GAP} class="w-[200px] max-sm:min-w-0 max-sm:flex-1" />
+						<output id="gapOut" class="w-12 text-ink">{DEFAULT_GAP} px</output>
+					</label>
+					<span class="pl-1 text-[13px] text-faint">Padrão: 66 (458 = 2×196 + 66)</span>
+				</div>
+
+				<Stage showHint={false} minHeight="min-h-[240px] overflow-hidden lg:min-h-0 lg:flex-1" />
+
+				<!-- which part of the image: shown once there is one -->
+				<div id="hint" class="flex flex-wrap items-center gap-x-6 gap-y-2 px-3 pb-3" hidden>
+					<label class="flex min-w-[280px] flex-1 items-center gap-3 pl-1 text-[13px] text-muted">
+						Tamanho do recorte
+						<input type="range" id="zoom" min="1" max="100" value="100" class="min-w-0 flex-1" />
+						<output id="zoomOut" class="w-10 text-right text-ink">100%</output>
+					</label>
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+						<output id="pos" class="min-w-[150px] pl-1 text-[13px] text-faint" aria-label="Posição e tamanho do recorte na imagem">–</output>
+						<Nudge row />
+					</div>
+				</div>
+			</section>
+
+			<!-- on a short window the deck gives up height first, so the GIF controls stay in view -->
+			<aside class="@container rounded-card bg-surface px-[22px] py-1 lg:flex lg:max-h-full lg:flex-col lg:self-start lg:overflow-y-auto lg:has-[#trim:not([hidden])]:self-stretch">
+				<section class="group lg:contents" aria-labelledby="deckTitle">
+					<div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:mt-[18px]">
+						<!-- in a narrow column the presets take the heading's place, so the deck keeps its height -->
+						<h2 id="deckTitle" class="text-sm font-semibold @max-[33rem]:sr-only">Teclas</h2>
+						<div class="seg max-sm:w-full max-sm:flex-wrap max-sm:rounded-[18px]" role="group" aria-label="Escolher teclas">
+							{presets.map(([id, text, title]) => <button type="button" data-preset={id} aria-pressed={id === 'all' ? 'true' : 'false'} title={title}>{text}</button>)}
+						</div>
+					</div>
+					<div class="deck-fit" id="deckFit" style={`--g: ${DEFAULT_GAP / deckW}`}>
+						<div class="deck-plate">
+							<div class="deck" id="deck">
+								{
+									KEYS.map((k) => (
+										<button type="button" class:list={['key', { wide: k.wide }]} data-key={k.id} aria-pressed="true" aria-label={label(k)} title={label(k)}>
+											<canvas width={k.outW} height={k.outH} />
+											<span>{k.wide ? 'Larga' : `L${k.row + 1} C${k.col + 1}`}</span>
+										</button>
+									))
+								}
+							</div>
+						</div>
+					</div>
+					<button type="button" class="btn btn-primary mt-3 w-full shrink-0" id="download" disabled>Baixar ZIP</button>
+					<p class="note mt-2 min-h-[19px] shrink-0 lg:mb-[18px]" id="status" role="status">Abra uma imagem para gerar as teclas.</p>
+				</section>
+				<GifTrim wide />
+			</aside>
+		</div>
+	</main>
+</Layout>
+
+<script>
+	import '../scripts/ulanzi-grid.ts';
+</script>
+
+<style>
+	@media (min-width: 64rem) {
+		/* the result column is wide because the result is the whole deck */
+		.editor {
+			grid-template-columns: minmax(0, 1fr) clamp(400px, 42vw, 640px);
+		}
+		/* with the GIF controls the window height limits the deck, so the column takes the deck's
+		   width at that height: row = 100dvh - 143px, the aside's other parts 425px, plate pads 24px.
+		   492px keeps the GIF fields in two columns (28rem + padding). */
+		.editor:has(#trim:not([hidden])) {
+			grid-template-columns: minmax(0, 1fr) clamp(492px, min(42vw, (100dvh - 592px) * 1.7277 + 68px), 640px);
+		}
+	}
+	/* Sizing chain: the aside is an inline-size container, so .deck-fit can ask for the deck's
+	   height at full width (h/w of the 5×3 deck is 0.6 - 0.4·g, g = gap / deck width). In the
+	   fitted layout .deck-fit shrinks first and the plate then fits its height instead. */
+	.deck-fit {
+		container-type: size;
+		flex: 0 1 auto;
+		height: calc((100cqw - 24px) * (0.6 - 0.4 * var(--g)) + 24px);
+		min-height: 120px;
+	}
+	.deck-plate {
+		container-type: inline-size;
+		width: min(100%, calc((100cqh - 24px) / (0.6 - 0.4 * var(--g)) + 24px));
+		margin-inline: auto;
+		padding: 12px;
+		border-radius: 16px;
+		background: var(--color-ground);
+	}
+	.deck {
+		display: grid;
+		grid-template-columns: repeat(5, 1fr);
+		/* gap scales with the deck so the mock keeps the device proportions */
+		gap: calc(100cqw * var(--g));
+	}
+	.key {
+		position: relative;
+		aspect-ratio: 1;
+		overflow: hidden;
+		border-radius: calc(100cqw * 0.022);
+		background: #1a1a1a;
+		color: var(--color-faint);
+		font-size: 12px;
+		cursor: pointer;
+		transition: background-color 0.12s;
+	}
+	.key.wide {
+		grid-column: span 2;
+		aspect-ratio: auto;
+	}
+	.key canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+	.key span {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+	}
+	/* before an image: chosen keys are lifted; with one, they show their part of it edge to edge */
+	.key[aria-pressed='true'] {
+		background: var(--color-raised);
+		color: var(--color-ink);
+	}
+	.key:hover {
+		outline: 2px solid #5c5c5c;
+		outline-offset: -2px;
+	}
+	.key:focus-visible {
+		outline: 2px solid var(--color-ink);
+		outline-offset: 2px;
+	}
+	.key[aria-pressed='false'] canvas,
+	:global(.has-img) .key[aria-pressed='true'] span {
+		visibility: hidden;
+	}
+	:global(.has-img) .key[aria-pressed='true'] {
+		background: transparent;
+	}
+</style>

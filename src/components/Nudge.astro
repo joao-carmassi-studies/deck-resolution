@@ -1,0 +1,27 @@
+---
+// Arrow pad (data-dx/data-dy, read by the page script) and the centre buttons.
+// `row` lays everything on one line, for a toolbar.
+const { row = false } = Astro.props;
+const nudges = [
+	['M19 12H5m6 6-6-6 6-6', -1, 0, 'Mover 1px para a esquerda', 'col-start-1 row-start-2'],
+	['M12 19V5m-6 6 6-6 6 6', 0, -1, 'Mover 1px para cima', 'col-start-2 row-start-1'],
+	['M12 5v14m6-6-6 6-6-6', 0, 1, 'Mover 1px para baixo', 'col-start-2 row-start-2'],
+	['M5 12h14m-6-6 6 6-6 6', 1, 0, 'Mover 1px para a direita', 'col-start-3 row-start-2'],
+] as const;
+---
+
+<div class:list={['flex items-center', row ? 'flex-wrap gap-x-3 gap-y-2' : 'gap-4']}>
+	<div class:list={row ? 'flex gap-1' : 'grid grid-cols-[repeat(3,40px)] grid-rows-[repeat(2,36px)] gap-1'}>
+		{
+			nudges.map(([d, dx, dy, text, place]) => (
+				<button type="button" class:list={['btn btn-icon', !row && place]} data-dx={dx} data-dy={dy} aria-label={text} title={`${text} (Shift = 10px)`}>
+					<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
+				</button>
+			))
+		}
+	</div>
+	<div class:list={row ? 'flex gap-1' : 'grid min-w-0 flex-1 gap-1.5'}>
+		<button type="button" class:list={['btn', row ? 'px-3.5 text-[13px]' : 'btn-sm']} id="centerH">Centro horizontal</button>
+		<button type="button" class:list={['btn', row ? 'px-3.5 text-[13px]' : 'btn-sm']} id="centerV">Centro vertical</button>
+	</div>
+</div>

@@ -1,0 +1,230 @@
+@import 'tailwindcss';
+
+/* True-black flat: one black ground (like an empty Ulanzi key), surfaces lifted by lightness
+   alone, no shadows. Lime is the data hue (the crop, the budget) and never touches controls. */
+@theme {
+	--font-sans: 'Inter Variable', system-ui, sans-serif;
+
+	--color-ground: #000000;
+	--color-surface: #111111;
+	--color-raised: #2a2a2a;
+	--color-hover: #3a3a3a;
+	--color-rule: #222222;
+	--color-control: #444444;
+	--color-ink: #ffffff;
+	--color-muted: #b4b4b4;
+	--color-faint: #949494;
+	--color-accent: #c6f24e;
+	--color-negative: #e5566f;
+	--color-warning: #e5a93b;
+	--color-warning-bg: #2b2414;
+
+	--radius-card: 20px;
+}
+
+@layer base {
+	html {
+		color-scheme: dark;
+		background: var(--color-ground);
+		color: var(--color-ink);
+	}
+	body {
+		min-height: 100dvh;
+		font-size: 14px;
+		line-height: 20px;
+	}
+	output,
+	input,
+	select {
+		font-variant-numeric: tabular-nums;
+	}
+	input[type='number'],
+	input[type='text'],
+	select {
+		width: 100%;
+		height: 36px;
+		padding: 0 12px;
+		border: 1px solid var(--color-control);
+		border-radius: 12px;
+		background-color: var(--color-ground);
+		color: var(--color-ink);
+	}
+	select {
+		appearance: none;
+		padding-right: 32px;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23b4b4b4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+		background-repeat: no-repeat;
+		background-position: right 10px center;
+		text-overflow: ellipsis;
+		cursor: pointer;
+	}
+	input[type='number']:hover,
+	select:hover {
+		border-color: #5c5c5c;
+	}
+	input[type='range'] {
+		width: 100%;
+		accent-color: var(--color-ink);
+		cursor: pointer;
+	}
+	input[type='checkbox'] {
+		width: 16px;
+		height: 16px;
+		flex: none;
+		accent-color: var(--color-ink);
+	}
+	:focus-visible {
+		outline: 2px solid var(--color-ink);
+		outline-offset: 2px;
+	}
+	::selection {
+		background: var(--color-accent);
+		color: #000;
+	}
+}
+
+@layer components {
+	/* one pill button shape everywhere; primary is inverted white */
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		height: 36px;
+		padding: 0 16px;
+		border-radius: 999px;
+		background: var(--color-raised);
+		color: var(--color-ink);
+		font-weight: 500;
+		white-space: nowrap;
+		text-decoration: none;
+		cursor: pointer;
+		transition:
+			background-color 0.12s,
+			transform 0.12s;
+	}
+	.btn:hover:not(:disabled) {
+		background: var(--color-hover);
+	}
+	.btn:active:not(:disabled) {
+		transform: scale(0.97);
+	}
+	.btn:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.btn-primary {
+		background: var(--color-ink);
+		color: #000;
+		font-weight: 600;
+	}
+	.btn-primary:hover:not(:disabled) {
+		background: #dedede;
+	}
+	.btn-sm {
+		height: 32px;
+		padding: 0 12px;
+		font-size: 13px;
+	}
+	.btn-icon {
+		width: 40px;
+		padding: 0;
+	}
+
+	/* one choice out of a few: buttons with aria-pressed, or labels around radios */
+	.seg {
+		display: inline-flex;
+		gap: 2px;
+		padding: 3px;
+		border-radius: 999px;
+		background: var(--color-ground);
+	}
+	.seg > * {
+		display: inline-flex;
+		flex: 1 0 auto;
+		align-items: center;
+		justify-content: center;
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 999px;
+		color: #bbbbbb;
+		font-size: 13px;
+		font-weight: 500;
+		white-space: nowrap;
+		cursor: pointer;
+		transition: background-color 0.12s;
+	}
+	.seg > :hover {
+		background: #1a1a1a;
+		color: var(--color-ink);
+	}
+	.seg > [aria-pressed='true'],
+	.seg > :has(:checked) {
+		background: var(--color-raised);
+		color: var(--color-ink);
+	}
+	.seg > :has(:focus-visible) {
+		outline: 2px solid var(--color-ink);
+		outline-offset: 2px;
+	}
+	/* a short number field with its letter inside, like "L 196" */
+	.numfield {
+		position: relative;
+		display: block;
+	}
+	.numfield > span {
+		position: absolute;
+		inset: 0 auto 0 12px;
+		display: flex;
+		align-items: center;
+		color: var(--color-faint);
+		pointer-events: none;
+	}
+	.numfield > input {
+		padding-left: 28px;
+	}
+
+	/* a block of controls inside a panel: heading row, then its fields */
+	.group {
+		padding: 18px 0;
+	}
+	.group + .group {
+		border-top: 1px solid var(--color-rule);
+	}
+	.group-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 12px;
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.group-head output {
+		font-size: 12px;
+		font-weight: 400;
+		color: var(--color-faint);
+	}
+	.field {
+		display: grid;
+		gap: 6px;
+		font-size: 13px;
+		color: var(--color-muted);
+	}
+	.note {
+		font-size: 13px;
+		line-height: 19px;
+		color: var(--color-muted);
+	}
+
+	/* the image well; the transparency checker is a tile, not a gradient */
+	.checker {
+		background: #111
+			url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath fill='%231d1d1d' d='M0 0h8v8H0zM8 8h8v8H8z'/%3E%3C/svg%3E");
+	}
+	/* a file dragged over a drop zone (class set by the page scripts) */
+	.over {
+		outline: 2px dashed var(--color-ink);
+		outline-offset: -8px;
+	}
+}
