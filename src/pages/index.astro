@@ -15,23 +15,23 @@ const limits = [
 	['Cores', '216', '', 'Paleta fixa, sem pontilhado. O site pontilha antes, para os degradês não virarem faixas.'],
 	['Tamanho por GIF', '600', 'KiB', 'Acima disso ele descarta frames até 512 KiB. O site corta o fim e mantém a velocidade.'],
 	['Tecla quadrada', '196 × 196', 'px', 'Em foto e em GIF.'],
-	['Tecla larga', '460 × 200', 'px', 'Em GIF. Em foto, a larga usa 458 × 196.'],
+	['Tecla larga', '458 × 196', 'px', 'Em foto e em GIF.'],
 ] as const;
 ---
 
-<Layout title="Resolution" description="Ferramentas para recortar imagens, converter vídeo em GIF e montar telas para o Ulanzi D200, direto no navegador.">
+<Layout title="Resolution" description="Ferramentas para recortar fotos, GIFs e vídeos e montar telas para o Ulanzi D200, direto no navegador.">
 	<main class="mx-auto max-w-[1680px] px-4 pt-6 pb-10 sm:px-6">
 		<div class="mb-5">
 			<h1 class="text-xl font-semibold">Resolution</h1>
 			<p class="mt-1 text-sm text-muted">Ferramentas de imagem e GIF para o Ulanzi D200, ou para qualquer lugar. Nenhum arquivo sai do seu computador.</p>
 		</div>
 
-		<ul class="grid gap-3.5 md:grid-cols-3">
+		<ul class="grid gap-3.5 md:grid-cols-2">
 			{
 				tools.map((t, i) => (
 					<li>
 						<a href={`${base}${t.href}`} class="group flex h-full flex-col rounded-card bg-surface p-3 transition-colors hover:bg-[#181818]">
-							<div class="aspect-[16/10] overflow-hidden rounded-[14px] bg-ground" aria-hidden="true">
+							<div class="aspect-[16/10] overflow-hidden rounded-[14px] bg-ground md:aspect-[2/1] xl:aspect-[5/2]" aria-hidden="true">
 								{i === 0 && (
 									<svg viewBox="0 0 320 200" class="size-full">
 										<rect x="40" y="30" width="240" height="140" fill="#2a2a2a" />
@@ -44,20 +44,6 @@ const limits = [
 									</svg>
 								)}
 								{i === 1 && (
-									<svg viewBox="0 0 320 200" class="size-full">
-										{[0, 1, 2, 3].map((f) => (
-											<g transform={`translate(${28 + f * 70} 64)`}>
-												<rect width="60" height="72" rx="6" fill={f === 3 ? '#3a3a3a' : '#222'} />
-												<circle cx={14 + f * 10} cy="30" r="9" fill={f === 3 ? '#c6f24e' : '#5c5c5c'} />
-												<path d="M0 72V54c14-8 26-8 36-2s18 4 24-2v22z" fill={f === 3 ? '#5c5c5c' : '#333'} />
-											</g>
-										))}
-										<path d="M28 160h270" stroke="#2a2a2a" stroke-width="2" />
-										<path d="M28 160h200" stroke="#fff" stroke-width="2" />
-										<circle cx="228" cy="160" r="5" fill="#fff" />
-									</svg>
-								)}
-								{i === 2 && (
 									<svg viewBox={`-140 -140 ${deckW + 280} ${deckH + 280}`} class="size-full">
 										<defs>
 											<clipPath id="keys">

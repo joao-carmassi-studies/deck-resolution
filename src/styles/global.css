@@ -184,6 +184,39 @@
 		padding-left: 28px;
 	}
 
+	/* slider over a bar drawn by the page: no track of its own, and a 24px thumb whose
+	   border cuts it out of the bar (the engines need separate rules) */
+	.trim-pos {
+		position: relative;
+		display: block;
+		height: 24px;
+		margin: 0;
+		appearance: none;
+		border-radius: 999px;
+		background: transparent;
+	}
+	.trim-pos::-webkit-slider-thumb {
+		appearance: none;
+		box-sizing: border-box;
+		width: 24px;
+		height: 24px;
+		border: 3px solid var(--color-surface);
+		border-radius: 999px;
+		background: var(--color-ink);
+	}
+	.trim-pos::-moz-range-thumb {
+		appearance: none;
+		box-sizing: border-box;
+		width: 24px;
+		height: 24px;
+		border: 3px solid var(--color-surface);
+		border-radius: 999px;
+		background: var(--color-ink);
+	}
+	.trim-pos::-moz-range-track {
+		background: transparent;
+	}
+
 	/* a block of controls inside a panel: heading row, then its fields */
 	.group {
 		padding: 18px 0;

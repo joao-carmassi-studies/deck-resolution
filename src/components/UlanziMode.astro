@@ -1,6 +1,5 @@
 ---
-// GIF colour options, only on the video page; src/scripts/ulanzi-mode.ts reads them and remembers
-// the choice, so Recortar and Grade export with the same colours.
+// GIF colour options; src/scripts/ulanzi-mode.ts reads them and remembers the choice.
 const dithers = [
 	['1', 'Forte', 'Cores mais fiéis, GIF mais pesado'],
 	['0.5', 'Leve', 'Equilíbrio'],
@@ -11,11 +10,11 @@ const dithers = [
 <div class="grid gap-3.5" id="ulanzi">
 	<div class="seg w-fit max-sm:w-full" id="ulanziPalette" role="radiogroup" aria-label="Paleta de cores">
 		<label title="GIF comum, até 256 cores por quadro">
-			<input type="radio" name="ulanziPalette" value="original" checked class="sr-only" />
+			<input type="radio" name="ulanziPalette" value="original" class="sr-only" />
 			Originais
 		</label>
 		<label title="As 216 cores que a tela do Ulanzi mostra">
-			<input type="radio" name="ulanziPalette" value="ulanzi" class="sr-only" />
+			<input type="radio" name="ulanziPalette" value="ulanzi" checked class="sr-only" />
 			Paleta do Ulanzi
 		</label>
 	</div>
@@ -39,4 +38,5 @@ const dithers = [
 		</label>
 	</div>
 	<p class="note" id="ulanziNote">O pontilhado imita as cores que faltam; sem ele, os degradês viram faixas.</p>
+	<p class="note" id="originalNote" hidden>GIF comum, sem limite de tamanho. O próprio Ulanzi Studio vai reduzir as cores e descartar quadros se ele for grande demais.</p>
 </div>

@@ -4,14 +4,8 @@ export const tools = [
 	{
 		href: 'crop/',
 		title: 'Recortar',
-		text: 'Recorte GIFs e fotos em qualquer resolução e proporção, com guias de composição e o tamanho exato das teclas Ulanzi.',
+		text: 'Recorte fotos, GIFs e vídeos em qualquer resolução e proporção, no tamanho exato das teclas Ulanzi. Vídeo sai como GIF, com as cores originais ou já na paleta do Ulanzi.',
 		icon: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
-	},
-	{
-		href: 'video-to-gif/',
-		title: 'Vídeo → GIF',
-		text: 'Converta um vídeo em GIF escolhendo trecho, fps, largura e as cores: originais ou já na paleta do Ulanzi.',
-		icon: '<rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3"/>',
 	},
 	{
 		href: 'ulanzi-grid/',

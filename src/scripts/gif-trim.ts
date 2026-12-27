@@ -1,9 +1,13 @@
 // Drives src/components/GifTrim.astro: start, duration and fps of the GIF to export.
 // The Ulanzi takes about `fit` frames, so duration × fps ≤ fit: raising one lowers the
 // other, and the clip always plays at real speed (what doesn't fit is left out, not sped up).
+import { fitTrim, maxStart } from '../lib/trim.ts';
 import { resample } from '../lib/ulanzi-gif.ts';
 
 const wrap = document.getElementById('trim')!;
+const posIn = document.getElementById('trimPos') as HTMLInputElement; // the start, as a slider
+const posOut = document.getElementById('trimPosOut') as HTMLOutputElement;
+const endOut = document.getElementById('trimEnd') as HTMLOutputElement;
 const startIn = document.getElementById('trimStart') as HTMLInputElement;
 const durIn = document.getElementById('trimDur') as HTMLInputElement;
 const fpsIn = document.getElementById('trimFps') as HTMLInputElement;
@@ -17,69 +21,78 @@ const scaleIn = document.getElementById('trimScale')!; // radios; their change e
 export const scale = () => Number(scaleIn.querySelector<HTMLInputElement>(':checked')?.value ?? 1);
 
 let delays: number[] = [];
-let total = 0; // ms
+let total = 0; // seconds
 let ownFps = 1;
+let isVideo = false;
 let fit = Infinity; // frames that fit the Ulanzi limit, from the page's estimate
 let lock: 'fps' | 'dur' = 'dur'; // the value the user set last; the other one follows
+let ask = { start: 0, dur: Infinity, fps: 1 }; // what the user asked for
+let now = { start: 0, dur: 0, fps: 1 }; // what of it fits
 
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const num = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-const start = () => clamp((Number(startIn.value) || 0) * 1000, 0, total);
+// always one decimal, so the text doesn't jump while dragging
+const sec = (n: number) => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
 
-/** Source frame for each output frame, the fps, and the delay of every output frame. */
+/** Source frame for each output frame, the fps, the delay of every output frame, and the stretch in seconds. */
 export function selection() {
-	const fps = Number(fpsIn.value);
-	if (delays.length < 2) return { indices: [0], fps, delay: 1000 / fps };
-	const s = start();
-	const end = clamp(s + (Number(durIn.value) || 0) * 1000, s, total);
-	return { indices: resample(delays, fps, s, end), fps, delay: 1000 / fps };
+	const { start, dur, fps } = now;
+	const end = Math.min(total, start + dur);
+	const indices = delays.length < 2 ? [0] : resample(delays, fps, start * 1000, end * 1000);
+	return { indices, fps, delay: 1000 / fps, start, end };
 }
 
-/** Recomputes the value the user didn't set last, so the selection fits. */
+/** Recomputes from what the user asked for, so the selection fits. */
 function link() {
-	const left = (total - start()) / 1000; // seconds available after the start
-	if (lock === 'fps') {
-		durIn.value = (Math.floor(Math.min(left, fit / Number(fpsIn.value)) * 10) / 10 || 0.1).toFixed(1);
-	} else {
-		const dur = clamp(Number(durIn.value) || left, 0.1, Math.min(left, fit)); // 1 fps is the floor
-		durIn.value = dur.toFixed(1);
-		fpsIn.value = String(clamp(Math.floor((fit / dur) * 10) / 10, 1, ownFps));
-	}
-	show();
-}
-
-function show() {
-	const { indices, fps } = selection();
+	now = fitTrim({ ...ask, total, maxFps: ownFps, fit, lock });
+	const { indices, fps, start, end } = selection();
+	durIn.value = now.dur.toFixed(1);
+	fpsIn.value = String(fps);
 	fpsOut.value = `${num(fps)} fps`;
 	out.value = `${num(indices.length / fps)} s, ${indices.length} frames`;
+	posIn.value = String(start);
+	posOut.value = sec(start);
+	endOut.value = sec(end);
+	posIn.setAttribute('aria-valuetext', `${sec(start)}, termina em ${sec(end)}`);
 	if (total) {
-		const pct = (ms: number) => `${(ms / total) * 100}%`;
-		bar.style.left = pct(start());
-		bar.style.width = pct(Math.min(total - start(), (indices.length / fps) * 1000));
+		bar.style.left = `${(start / total) * 100}%`;
+		bar.style.width = `${((end - start) / total) * 100}%`;
 	}
-	const secs = total / 1000;
-	const whole = fit / secs;
-	info.textContent = Number.isFinite(fit)
-		? `Original: ${num(secs)} s a ${ownFps} fps. ` +
-			(whole >= ownFps ? 'Cabe inteiro no fps original.' : `Para caber inteiro: ~${num(whole)} fps.`)
-		: '';
+	const whole = fit / total;
+	// a video's real fps is unknown: ownFps is only the most we take from it
+	const original = `Original: ${num(total)} s`;
+	if (fit === Infinity) info.textContent = `${original}.`;
+	else {
+		info.textContent =
+			`${original}${isVideo ? '' : ` a ${ownFps} fps`}. ` +
+			(whole >= ownFps
+				? `Cabe inteiro${isVideo ? '' : ' no fps original'}.`
+				: whole >= 1
+					? `Para caber inteiro: ~${num(whole)} fps.`
+					: 'Não cabe inteiro.');
+	}
 }
 
-/** Resets to the whole GIF; pass null for a still image (hides the controls). */
-export function setTrimSource(d: number[] | null) {
+/**
+ * Resets the controls for a new source; pass null for a still image (hides them).
+ * A GIF starts whole; a `video` starts at 15 fps, with as much of it as fits.
+ */
+export function setTrimSource(d: number[] | null, video = false) {
 	delays = d ?? [];
-	total = delays.reduce((a, b) => a + b, 0);
+	const ms = delays.reduce((a, b) => a + b, 0);
+	total = ms / 1000;
 	wrap.hidden = delays.length < 2;
 	fit = Infinity;
-	lock = 'dur';
+	isVideo = video;
+	lock = video ? 'fps' : 'dur';
 	// above the source's own fps frames would only repeat; 50 fps is the most a GIF plays reliably
-	ownFps = clamp(Math.round((delays.length * 1000) / (total || 1)), 1, 50);
+	ownFps = Math.min(50, Math.max(1, Math.round((delays.length * 1000) / (ms || 1))));
+	ask = { start: 0, dur: Infinity, fps: video ? Math.min(15, ownFps) : ownFps };
 	fpsIn.max = String(ownFps);
-	fpsIn.value = String(ownFps);
+	posIn.max = String(total); // the bar's scale, so the thumb stays on the stretch's left end
 	startIn.value = '0';
-	startIn.max = durIn.max = (total / 1000).toFixed(1);
-	durIn.value = (total / 1000).toFixed(1);
-	show();
+	startIn.max = String(maxStart(total));
+	durIn.max = total.toFixed(1);
+	link();
 }
 
 /** The page's estimate of how many frames fit; keeps what the user set last and adjusts the other. */
@@ -89,19 +102,33 @@ export function setFit(frames: number) {
 	link();
 }
 
-startIn.addEventListener('input', link);
+posIn.addEventListener('input', () => {
+	ask.start = Number(posIn.value);
+	link(); // also pulls the thumb back from the very end, where nothing would be left
+	startIn.value = String(now.start);
+});
+startIn.addEventListener('input', () => {
+	ask.start = Number(startIn.value) || 0;
+	link();
+});
+// only once done typing: rewriting the field on input would fight the keyboard
+startIn.addEventListener('change', () => (startIn.value = String(now.start)));
 fpsIn.addEventListener('input', () => {
 	lock = 'fps';
+	ask.fps = Number(fpsIn.value);
 	link();
 });
 // on change, not input: typing "1" on the way to "12" shouldn't clamp the fps yet
 durIn.addEventListener('change', () => {
 	lock = 'dur';
+	ask.dur = Number(durIn.value) || Infinity; // emptied: the whole rest
 	link();
 });
 
+/** `fn` runs after the values above are updated (these listeners are added after them). */
 export function onTrimChange(fn: () => void) {
 	scaleIn.addEventListener('change', fn);
+	posIn.addEventListener('input', fn);
 	startIn.addEventListener('input', fn);
 	fpsIn.addEventListener('input', fn);
 	durIn.addEventListener('change', fn);

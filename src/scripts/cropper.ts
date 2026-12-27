@@ -1,17 +1,20 @@
 import { fitCrop, clampRect, centerH, centerV, type Rect } from '../lib/crop.ts';
-import { decodeGif } from '../lib/gif.ts';
+import { createGifWriter, decodeGif } from '../lib/gif.ts';
 import { stash, unstash } from '../lib/stash.ts';
+import { formatBytes, frameTime, openVideo, seek, type Clip } from '../lib/video.ts';
 import { encodeForUlanzi, estimateFit } from '../lib/ulanzi-gif.ts';
-import { ulanziMode, keptMessage, ulanziFrame, scheduleEstimate } from './ulanzi-mode.ts';
+import { ulanziMode, keptMessage, ulanziFrame, scheduleEstimate, type UlanziMode } from './ulanzi-mode.ts';
 import { selection, scale, setTrimSource, setFit, onTrimChange } from './gif-trim.ts';
+import { transcode } from './transcode.ts';
 
 type Source = {
 	name: string;
 	type: string;
 	width: number;
 	height: number;
-	isGif: boolean;
-	frames: { img: HTMLCanvasElement; delay: number }[];
+	animated: boolean; // GIF or video: exported as a GIF
+	frames: { img: HTMLCanvasElement; delay: number }[]; // empty for a video
+	clip?: Clip;
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,6 +28,8 @@ const zoom = $<HTMLInputElement>('zoom');
 const zoomOut = $<HTMLOutputElement>('zoomOut');
 const pos = $<HTMLOutputElement>('pos');
 const dl = $<HTMLButtonElement>('download');
+const cancelBtn = $<HTMLButtonElement>('cancel');
+const warn = $('warn');
 const status = $('status');
 const sctx = stage.getContext('2d')!;
 const octx = out.getContext('2d')!;
@@ -34,6 +39,7 @@ let crop: Rect = { x: 0, y: 0, w: 1, h: 1 };
 let frame = 0;
 let step = 0; // position in selection().indices while previewing a GIF
 let timer = 0;
+let job: AbortController | null = null; // the export under way
 
 // While a field is empty or mid-edit, keep the last valid size instead of jumping to 1px.
 function readSize(input: HTMLInputElement, fallback: number) {
@@ -68,7 +74,9 @@ function layout() {
 
 function draw() {
 	if (!src) return;
-	const img = src.frames[frame].img;
+	// a video between pictures would paint nothing: keep the last one, 'seeked' draws again
+	if (src.clip && src.clip.live.readyState < 2) return;
+	const img = src.clip ? src.clip.live : src.frames[frame].img;
 	const { w, h } = size();
 
 	sctx.clearRect(0, 0, stage.width, stage.height);
@@ -107,43 +115,121 @@ function draw() {
 	const paint = () => octx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, w, h);
 	const mode = ulanziMode();
 	// preview what the key will really show
-	if (src.isGif) octx.putImageData(new ImageData(ulanziFrame(octx, w, h, paint, mode, scale()), w, h), 0, 0);
+	if (src.animated && !mode.original) octx.putImageData(new ImageData(ulanziFrame(octx, w, h, paint, mode, scale()), w, h), 0, 0);
 	else paint();
 
 	pos.value = `x ${crop.x} · y ${crop.y} · ${crop.w}×${crop.h}`;
 }
 
-/**
- * Tells the trim controls how many frames fit the Ulanzi limit, from 3 frames sampled
- * between the trim start and the end of the GIF.
- */
-function estimate() {
-	if (!src?.isGif) return;
-	const mode = ulanziMode();
-	const s = src;
-	const first = selection().indices[0];
-	const last = s.frames.length - 1;
-	const { w, h } = size();
+let queue: Promise<unknown> = Promise.resolve();
+/** Estimates and exports take turns: both seek the same offscreen video. */
+function exclusive<T>(run: () => Promise<T>) {
+	const p = queue.then(run);
+	queue = p.catch(() => {});
+	return p;
+}
+
+function newContext(w: number, h: number) {
 	const ctx = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', {
 		willReadFrequently: true,
 	})!;
 	ctx.imageSmoothingQuality = 'high';
-	const samples = [...new Set([first, (first + last) >> 1, last])].map((i) =>
-		ulanziFrame(ctx, w, h, () => ctx.drawImage(s.frames[i].img, crop.x, crop.y, crop.w, crop.h, 0, 0, w, h), mode, scale()),
-	);
-	setFit(estimateFit(samples, w, h));
+	return ctx;
+}
+
+type Output = { crop: Rect; w: number; h: number; mode: UlanziMode; scale: number };
+const output = (): Output => ({ crop: { ...crop }, ...size(), mode: ulanziMode(), scale: scale() });
+
+/** One frame of the GIF to export. `at` is a time in seconds for a video, a frame index for a GIF. */
+async function render(s: Source, ctx: CanvasRenderingContext2D, at: number, o: Output) {
+	if (s.clip) await seek(s.clip.seeker, at);
+	const img = s.clip ? s.clip.seeker : s.frames[at].img;
+	const { crop: r, w, h } = o;
+	return ulanziFrame(ctx, w, h, () => ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, w, h), o.mode, o.scale);
+}
+
+/**
+ * How many frames fit the Ulanzi limit, from 3 frames sampled between the trim start and
+ * the end of the GIF (6 s later at most in a video, which can be much longer than the clip).
+ */
+async function measure(s: Source, o: Output) {
+	const { indices, start } = selection();
+	const first = s.clip ? start : indices[0];
+	const last = s.clip ? Math.min(s.clip.duration, start + 6) : s.frames.length - 1;
+	const middle = s.clip ? (first + last) / 2 : (first + last) >> 1;
+	const ctx = newContext(o.w, o.h);
+	const samples = [];
+	for (const at of new Set([first, middle, last])) {
+		samples.push(await render(s, ctx, s.clip ? frameTime(0, at, 0, s.clip.duration) : at, o));
+	}
+	return estimateFit(samples, o.w, o.h);
+}
+
+let estimateId = 0;
+/** Something the estimate depends on changed: drop the one under way and make another. */
+function reestimate() {
+	estimateId++;
+	scheduleEstimate(estimate);
+}
+
+/** Tells the trim controls how many frames fit the Ulanzi limit. */
+async function estimate() {
+	const s = src;
+	const id = estimateId;
+	const { original } = ulanziMode();
+	if (s?.animated && original) setFit(Infinity);
+	showWarnings();
+	if (!s?.animated || original) return;
+	try {
+		const fit = await exclusive(async () => (id === estimateId ? measure(s, output()) : 0));
+		if (id === estimateId) setFit(fit);
+	} catch (err) {
+		if (id === estimateId) console.error(err);
+	}
+}
+
+/** With the original colours nothing limits the GIF, so say when it gets heavy. */
+function showWarnings() {
+	const warns = [];
+	if (src?.animated && ulanziMode().original) {
+		const { w, h } = size();
+		if (selection().indices.length > 300) warns.push('Muitos frames: vai demorar e pesar. Encurte o trecho ou baixe o fps.');
+		if (w * h > 640 * 480) warns.push('Resolução alta: o GIF vai pesar. Reduza a largura.');
+	}
+	warn.textContent = warns.join(' ');
+	warn.hidden = !warns.length;
+}
+
+let cue = false; // the start moved during a seek: go there once it ends
+function showStart({ live, duration }: Clip) {
+	cue = live.seeking;
+	if (!cue) live.currentTime = frameTime(0, selection().start, 0, duration);
+}
+
+/** Keeps the live video looping inside the chosen stretch and paints it. */
+function follow(clip: Clip) {
+	const { live } = clip;
+	if (job || live.seeking) return; // paused for an export, or 'seeked' will paint
+	const { start, end } = selection();
+	if (live.currentTime >= end || live.currentTime < start - 0.1) showStart(clip);
+	else draw();
+	if (live.paused) live.play().catch(() => {});
 }
 
 function play() {
 	clearTimeout(timer);
-	if (!src || src.frames.length < 2) return;
-	const { indices, delay } = selection();
+	if (!src || (!src.clip && src.frames.length < 2)) return;
+	const { delay } = selection();
 	// browsers play delays under 20ms as 100ms, so preview the same way
 	timer = window.setTimeout(() => {
 		if (!src) return;
-		step = (step + 1) % indices.length;
-		frame = indices[step];
-		draw();
+		if (src.clip) follow(src.clip);
+		else {
+			const { indices } = selection();
+			step = (step + 1) % indices.length;
+			frame = indices[step];
+			draw();
+		}
 		play();
 	}, delay < 20 ? 100 : delay);
 }
@@ -152,7 +238,13 @@ function setCrop(r: Rect) {
 	if (!src) return;
 	crop = clampRect(r, src.width, src.height);
 	draw();
-	scheduleEstimate(estimate);
+	reestimate();
+}
+
+/** Output height that gives a ratio button's proportion at width `w`. */
+function ratioHeight(b: HTMLButtonElement, w: number) {
+	const [rw, rh] = b.dataset.ratio === 'src' ? [src?.width ?? 1, src?.height ?? 1] : b.dataset.ratio!.split(':').map(Number);
+	return Math.min(4096, Math.max(1, Math.round((w * rh) / rw)));
 }
 
 /** Marks the preset and ratio buttons that match the output size. */
@@ -162,8 +254,7 @@ function syncPressed() {
 		b.setAttribute('aria-pressed', String(b.dataset.size === `${w}x${h}`));
 	});
 	document.querySelectorAll<HTMLButtonElement>('[data-ratio]').forEach((b) => {
-		const [rw, rh] = b.dataset.ratio!.split(':').map(Number);
-		b.setAttribute('aria-pressed', String(Math.round((w * rh) / rw) === h)); // same rounding as the click
+		b.setAttribute('aria-pressed', String(ratioHeight(b, w) === h));
 	});
 }
 
@@ -174,13 +265,22 @@ function refit() {
 	const { w, h } = size();
 	crop = fitCrop(src.width, src.height, w / h, Number(zoom.value) / 100, crop.x + crop.w / 2, crop.y + crop.h / 2);
 	draw();
-	scheduleEstimate(estimate);
+	reestimate();
 }
 
+let loadId = 0;
+
 async function load(file: File, save = true) {
-	status.textContent = 'Carregando…';
+	const id = ++loadId;
+	const tell = (s: string) => {
+		if (id === loadId) status.textContent = s;
+	};
+	job?.abort(); // stop a GIF in progress for the previous file
+	tell('Carregando…');
+	let failed = 'Não foi possível abrir esse arquivo.';
 	try {
 		let next: Source;
+		let converted = false;
 		if (file.type === 'image/gif') {
 			const g = decodeGif(await file.arrayBuffer());
 			if (!g.frames.length) throw new Error('GIF sem frames');
@@ -189,87 +289,154 @@ async function load(file: File, save = true) {
 				type: file.type,
 				width: g.width,
 				height: g.height,
-				isGif: true,
+				animated: true,
 				frames: g.frames.map((f) => ({
 					img: canvasFrom(new ImageData(f.data as Uint8ClampedArray<ArrayBuffer>, g.width, g.height), g.width, g.height),
 					delay: f.delay,
 				})),
 			};
-		} else {
+		} else if (file.type.startsWith('image/')) {
 			const bmp = await createImageBitmap(file);
 			next = {
 				name: file.name,
 				type: file.type,
 				width: bmp.width,
 				height: bmp.height,
-				isGif: false,
+				animated: false,
 				frames: [{ img: canvasFrom(bmp, bmp.width, bmp.height), delay: 0 }],
 			};
 			bmp.close();
+		} else {
+			// anything else is a video: a dropped .mkv may come without a type
+			let clip: Clip;
+			try {
+				clip = await openVideo(file);
+			} catch {
+				if (id !== loadId) return;
+				failed = 'Não foi possível converter esse vídeo.';
+				file = await transcode(file, tell);
+				converted = true;
+				if (id !== loadId) return;
+				clip = await openVideo(file);
+			}
+			const { videoWidth: width, videoHeight: height } = clip.live;
+			next = { name: file.name, type: file.type, width, height, animated: true, frames: [], clip };
 		}
+		if (id !== loadId) return next.clip?.close(); // a newer file was opened meanwhile
 
+		job?.abort(); // an export of the previous file may have started while this one opened
+		src?.clip?.close();
 		src = next;
+		const { clip } = next;
 		frame = step = 0;
-		setTrimSource(next.isGif ? next.frames.map((f) => f.delay) : null);
+		cue = false;
+		if (clip) {
+			// the trim controls see a video as a list of 30 fps frames
+			setTrimSource(new Array(Math.max(2, Math.floor(clip.duration * 30))).fill(1000 / 30), true);
+			clip.live.addEventListener('seeked', () => {
+				draw();
+				if (cue) showStart(clip);
+			});
+		} else setTrimSource(next.animated ? next.frames.map((f) => f.delay) : null);
 		stage.width = next.width;
 		stage.height = next.height;
 		$('empty').hidden = true;
 		stage.hidden = false;
 		$('hint').hidden = false;
 		$('change').hidden = false;
+		$('colors').hidden = !next.animated;
+		document.querySelector<HTMLElement>('[data-ratio="src"]')!.hidden = false;
+		syncPressed();
 		dl.disabled = false;
 		layout();
 		const { w, h } = size();
 		crop = fitCrop(next.width, next.height, w / h, Number(zoom.value) / 100);
 		draw();
 		play();
-		scheduleEstimate(estimate);
-		if (save) stash('image', file);
-		status.textContent = next.isGif
-			? `Original ${next.width}×${next.height}, ${next.frames.length} frames`
-			: `Original ${next.width}×${next.height}`;
+		reestimate();
+		// a converted file is what gets saved, so coming back skips the slow ffmpeg step
+		if (save) stash(clip ? 'video' : 'image', file);
+		const secs = clip?.duration.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+		tell(
+			`Original ${next.width}×${next.height}` +
+				(clip ? `, ${secs} s${converted ? ' (convertido)' : ''}` : next.animated ? `, ${next.frames.length} frames` : ''),
+		);
 	} catch (err) {
 		console.error(err);
-		status.textContent = 'Não foi possível abrir esse arquivo.';
+		tell(failed);
 	}
 }
 
+/** Lets the page paint and take clicks. Not setTimeout: a background tab slows it to one per second. */
+function tick() {
+	return new Promise<void>((resolve) => {
+		const { port1, port2 } = new MessageChannel();
+		port1.onmessage = () => {
+			port1.close();
+			resolve();
+		};
+		port2.postMessage(0);
+	});
+}
+
+/** Makes the GIF of the chosen stretch; rejects when `signal` aborts. */
+async function makeGif(s: Source, o: Output, signal: AbortSignal) {
+	const { original } = o.mode;
+	signal.throwIfAborted(); // cancelled, or another file opened, while waiting for its turn
+	const fit = original ? Infinity : await measure(s, o);
+	signal.throwIfAborted();
+	setFit(fit); // fresh limit for this crop and options, so the selection fits
+	const { indices, fps, delay, start } = selection();
+	const n = indices.length;
+	const ctx = newContext(o.w, o.h);
+	// original colours: written one by one, as nothing limits how many there are
+	const writer = createGifWriter(o.w, o.h);
+	const frames: { data: Uint8ClampedArray; delay: number }[] = [];
+	for (let k = 0; k < n; k++) {
+		const data = await render(s, ctx, s.clip ? frameTime(k, start, delay, s.clip.duration) : indices[k], o);
+		signal.throwIfAborted();
+		if (original) writer.add(data, delay);
+		else frames.push({ data, delay });
+		status.textContent = `${original ? 'Gerando GIF' : 'Lendo quadros'}… ${k + 1}/${n}`;
+		if (!s.clip) await tick(); // a video's seek already lets the page paint
+	}
+	signal.throwIfAborted();
+	if (original) return { bytes: writer.finish(), note: keptMessage(n, n, fps) };
+	const res = await encodeForUlanzi(frames, o.w, o.h, async (i, total, pass) => {
+		status.textContent = `Gerando GIF${pass > 1 ? ' (cortando para caber)' : ''}… ${i}/${total}`;
+		await tick();
+		signal.throwIfAborted();
+	});
+	return { bytes: res.bytes, note: keptMessage(res.kept, n, fps) };
+}
+
 async function download() {
-	if (!src) return;
+	if (!src || job) return;
 	const s = src;
-	const r = { ...crop }; // the crop may move while a long GIF encodes
-	const { w, h } = size();
+	const o = output(); // the crop may move while a long GIF encodes
+	const { crop: r, w, h } = o;
+	const id = loadId;
+	const { signal } = (job = new AbortController());
 	dl.disabled = true;
 	try {
-		const c = document.createElement('canvas');
-		c.width = w;
-		c.height = h;
-		const ctx = c.getContext('2d', { willReadFrequently: true })!;
-		ctx.imageSmoothingQuality = 'high';
 		const name = `${s.name.replace(/\.[^.]+$/, '')}-${w}x${h}`;
 		let blob: Blob;
 		let ext: string;
 		let note = '';
-		if (s.isGif) {
-			const mode = ulanziMode();
-			estimate(); // fresh limit for this crop and options, so the selection fits
-			const { indices, fps, delay } = selection();
-			const frames = indices.map((i) => ({
-				data: ulanziFrame(ctx, w, h, () => ctx.drawImage(s.frames[i].img, r.x, r.y, r.w, r.h, 0, 0, w, h), mode, scale()),
-				delay,
-			}));
-			const res = await encodeForUlanzi(frames, w, h, async (i, n, pass) => {
-				status.textContent = `Gerando GIF${pass > 1 ? ' (cortando para caber)' : ''}… ${i}/${n}`;
-				await new Promise((tick) => setTimeout(tick));
-			});
-			blob = new Blob([res.bytes as BlobPart], { type: 'image/gif' });
+		if (s.animated) {
+			cancelBtn.hidden = false;
+			s.clip?.live.pause(); // follow() resumes it
+			status.textContent = 'Gerando GIF…';
+			const gif = await exclusive(() => makeGif(s, o, signal));
+			blob = new Blob([gif.bytes as BlobPart], { type: 'image/gif' });
 			ext = 'gif';
-			note = `, ${keptMessage(res.kept, indices.length, fps)}`;
+			note = `, ${gif.note}`;
 		} else {
+			const ctx = newContext(w, h);
 			ctx.drawImage(s.frames[0].img, r.x, r.y, r.w, r.h, 0, 0, w, h);
 			const type = s.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
 			blob = await new Promise<Blob>((res, rej) =>
-				c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob falhou'))), type, 0.92),
+				ctx.canvas.toBlob((b) => (b ? res(b) : rej(new Error('toBlob falhou'))), type, 0.92),
 			);
 			ext = type === 'image/jpeg' ? 'jpg' : 'png';
 		}
@@ -279,11 +446,14 @@ async function download() {
 		a.download = `${name}.${ext}`;
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-		status.textContent = `Pronto: ${a.download} (${Math.ceil(blob.size / 1024)} KB${note})`;
+		if (id === loadId && s === src) status.textContent = `Pronto: ${a.download} (${formatBytes(blob.size)}${note})`;
 	} catch (err) {
-		console.error(err);
-		status.textContent = 'Erro ao gerar o arquivo.';
+		if (!signal.aborted) console.error(err);
+		// when another file is being opened, the status line is already about that one
+		if (id === loadId && s === src) status.textContent = signal.aborted ? 'Cancelado.' : 'Erro ao gerar o arquivo.';
 	} finally {
+		job = null;
+		cancelBtn.hidden = true;
 		dl.disabled = false;
 	}
 }
@@ -366,8 +536,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-size]').forEach((b) =>
 );
 document.querySelectorAll<HTMLButtonElement>('[data-ratio]').forEach((b) =>
 	b.addEventListener('click', () => {
-		const [rw, rh] = b.dataset.ratio!.split(':').map(Number);
-		outH.value = String(Math.max(1, Math.round((size().w * rh) / rw)));
+		outH.value = String(ratioHeight(b, size().w));
 		refit();
 	}),
 );
@@ -381,17 +550,26 @@ zoom.addEventListener('input', () => {
 });
 
 dl.addEventListener('click', download);
+cancelBtn.addEventListener('click', () => job?.abort());
+// colour options bubble up from the "Cores" box
+$('ulanzi').addEventListener('change', () => {
+	draw();
+	reestimate();
+});
 window.addEventListener('resize', () => {
 	layout();
 	draw();
 });
 
 syncPressed();
-// reopen the last image/GIF from another page
-unstash('image').then((f) => f && !src && load(f, false));
+// reopen the last file; opening an image drops the saved video, so a video here is the most recent
+unstash('video')
+	.then((f) => f ?? unstash('image'))
+	.then((f) => f && !loadId && load(f, false));
 onTrimChange(() => {
 	step = 0;
-	frame = selection().indices[0];
+	if (src?.clip) showStart(src.clip);
+	else frame = selection().indices[0];
 	draw();
-	scheduleEstimate(estimate);
+	reestimate();
 });

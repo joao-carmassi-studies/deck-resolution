@@ -1,8 +1,5 @@
 ---
-// Which part of a GIF to export and at what fps; read it with selection() from src/scripts/gif-trim.ts
-// `wide` puts the fields in two columns once the block is 28rem wide (Grade's broad result column).
-const { wide = false } = Astro.props;
-const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+// Which part of a GIF or video to export and at what fps; read it with selection() from src/scripts/gif-trim.ts
 const scales = [
 	['1', '100%', 'Nítido'],
 	['0.5', '50%', 'Pixels 2×2, cerca de 30% mais frames'],
@@ -11,14 +8,22 @@ const scales = [
 ] as const;
 ---
 
-<section class:list={['group', wide && '@container']} id="trim" hidden>
+<section class="group" id="trim" hidden>
 	<h2 class="group-head">Duração e fps <output id="trimOut"></output></h2>
 	<p class="text-[13px] leading-5 text-ink empty:hidden" id="trimInfo"></p>
-	<!-- the stretch of the GIF that is exported, in the data hue like the crop outline -->
-	<div class="relative mt-2.5 mb-4 h-1.5 rounded-full bg-ground" aria-hidden="true">
-		<div id="trimBar" class="absolute inset-y-0 rounded-full bg-accent"></div>
+	<div class="mt-2.5 flex justify-between gap-3 text-[13px] text-muted">
+		<span><label for="trimPos">Começa em</label> <output id="trimPosOut" for="trimPos" class="text-ink"></output></span>
+		<span>termina em <output id="trimEnd" class="text-ink"></output></span>
 	</div>
-	<div class:list={['grid gap-3.5', wide && '@md:grid-cols-2 @md:gap-x-[22px]']}>
+	<!-- the stretch that is exported, in the data hue like the crop outline, under the slider that
+	     moves its start; inset by half the thumb (12px), so the thumb's centre sits on its left end -->
+	<div class="relative mt-1 mb-3.5 h-6">
+		<div class="absolute inset-x-3 top-[9px] h-1.5 rounded-full bg-ground" aria-hidden="true">
+			<div id="trimBar" class="absolute inset-y-0 rounded-full bg-accent"></div>
+		</div>
+		<input type="range" id="trimPos" class="trim-pos" min="0" max="1" step="0.1" value="0" aria-label="Começa em (segundos)" />
+	</div>
+	<div class="grid gap-3.5">
 		<label class="field">
 			<span class="flex justify-between">Quadros por segundo <output id="trimFpsOut" class="text-ink"></output></span>
 			<input type="range" id="trimFps" min="1" max="30" step="0.1" value="15" />
@@ -44,7 +49,7 @@ const scales = [
 			</div>
 		</div>
 		<p class="note">
-			Sempre em velocidade real: mais fps, trecho mais curto. Cores: as escolhidas em <a href={`${base}video-to-gif/`} class="text-ink underline underline-offset-2">Vídeo → GIF</a>.
+			Sempre em velocidade real: mais fps, trecho mais curto. As cores são as da seção “Cores”, nesta página.
 		</p>
 	</div>
 </section>

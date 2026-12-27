@@ -22,7 +22,10 @@ function run<T>(mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest<
 
 export async function stash(key: Key, file: File) {
 	try {
-		await run('readwrite', (s) => s.put(file, key));
+		await run('readwrite', (s) => {
+			if (key === 'image') s.delete('video'); // Recortar reopens the video first, and the most recent must win
+			return s.put(file, key);
+		});
 	} catch (err) {
 		console.warn('stash failed', err);
 	}

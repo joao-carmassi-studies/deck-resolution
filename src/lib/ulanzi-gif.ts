@@ -15,10 +15,9 @@ export const WEBSAFE = LEVELS.flatMap((r) => LEVELS.flatMap((g) => LEVELS.map((b
 // 585 KiB of ours lands at most ~2% higher on Ulanzi's side, under its 600 KiB trigger
 export const ULANZI_BUDGET = 585 * 1024;
 
-// Ulanzi stores wide-key GIFs at 460x200 (not the 458x196 of PNGs); sending that size
-// avoids a resample that would add off-palette colors.
+// Wide-key GIFs of other sizes end up at 460x200, but one sent at 458x196 (the size of the
+// wide key's PNGs) was stored untouched, so one wide size serves photos and GIFs.
 // shortcut: square-key GIF size not measured yet, assumed 196x196
-export const ulanziGifSize = (wide: boolean) => (wide ? { w: 460, h: 200 } : { w: 196, h: 196 });
 
 // 8x8 ordered-dither thresholds: a fixed pattern compresses far better than error diffusion
 const BAYER = [

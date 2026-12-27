@@ -1,63 +1,57 @@
-// GIF color options. They are set on the video page (src/components/UlanziMode.astro) and
-// remembered, so Recortar and Grade export with the same choice; storage is a convenience,
-// so failures are ignored.
+// GIF color options (src/components/UlanziMode.astro). The choice is remembered; storage is a
+// convenience, so failures are ignored.
 import { toWebsafe, upscaleNearest } from '../lib/ulanzi-gif.ts';
 
-// present only on the video page; palette and dither are radio groups named after their ids
-const smooth = document.getElementById('ulanziSmooth') as HTMLInputElement | null;
+// palette and dither are radio groups named after their ids
+const smooth = document.getElementById('ulanziSmooth') as HTMLInputElement;
 const picked = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)!.value;
-const pick = (name: string, value: string) => {
+const pick = (name: string, value?: string) => {
 	const r = document.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`);
 	if (r) r.checked = true;
 };
 
+// not the older 'ulanziMode' key: the video page wrote "original" there without anyone choosing it
+const KEY = 'gifColors';
 type Saved = { strength?: string; smooth?: boolean; palette?: string };
 function saved(): Saved {
 	try {
-		return JSON.parse(localStorage.getItem('ulanziMode') ?? '{}') ?? {};
+		return JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {};
 	} catch {
 		return {};
 	}
 }
 
-if (smooth) {
-	const s = saved();
-	if (s.strength !== undefined) pick('ulanziDither', s.strength);
-	smooth.checked = !!s.smooth;
-	if (s.palette) pick('ulanziPalette', s.palette);
-	const sync = () => {
-		const palette = picked('ulanziPalette');
-		const original = palette === 'original';
-		document.getElementById('ulanziOpts')!.hidden = original;
-		document.getElementById('ulanziNote')!.hidden = original;
-		const count = document.getElementById('ulanziCount');
-		if (count) count.textContent = original ? 'até 256 por quadro' : '216, as do Ulanzi';
-		try {
-			localStorage.setItem(
-				'ulanziMode',
-				JSON.stringify({ strength: picked('ulanziDither'), smooth: smooth.checked, palette }),
-			);
-		} catch {}
-	};
-	sync();
-	document.getElementById('ulanzi')!.addEventListener('change', sync);
+/** Shows only what applies to the chosen palette. */
+function sync() {
+	const { original } = ulanziMode();
+	for (const id of ['ulanziOpts', 'ulanziNote', 'trimScale']) document.getElementById(id)!.hidden = original;
+	document.getElementById('originalNote')!.hidden = !original;
+	document.getElementById('ulanziCount')!.textContent = original ? 'até 256 por quadro' : '216, as do Ulanzi';
 }
+
+const s = saved();
+pick('ulanziDither', s.strength);
+pick('ulanziPalette', s.palette);
+smooth.checked = !!s.smooth;
+sync();
+document.getElementById('ulanzi')!.addEventListener('change', () => {
+	sync();
+	try {
+		localStorage.setItem(
+			KEY,
+			JSON.stringify({ strength: picked('ulanziDither'), smooth: smooth.checked, palette: picked('ulanziPalette') }),
+		);
+	} catch {}
+});
 
 export type UlanziMode = { original: boolean; strength: number; smooth: boolean };
 
 export function ulanziMode(): UlanziMode {
-	if (smooth) {
-		return {
-			original: picked('ulanziPalette') === 'original',
-			strength: Number(picked('ulanziDither')),
-			smooth: smooth.checked,
-		};
-	}
-	// Recortar and Grade always output the Ulanzi palette. "Original" (or nothing chosen yet)
-	// becomes plain rounding, which is exactly what the Ulanzi would do to the GIF itself.
-	const s = saved();
-	if (s.palette !== 'ulanzi') return { original: false, strength: 0, smooth: false };
-	return { original: false, strength: Number(s.strength ?? 0.5), smooth: !!s.smooth };
+	return {
+		original: picked('ulanziPalette') === 'original',
+		strength: Number(picked('ulanziDither')),
+		smooth: smooth.checked,
+	};
 }
 
 /**
